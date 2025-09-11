@@ -1,0 +1,1 @@
+uvicorn tatva:app --reload
