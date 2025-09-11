@@ -89,9 +89,7 @@ def get_rank(id):
         last_points = None
         rank = 0
         for idx, profile in enumerate(profiles_sorted):
-            if profile['points'] != last_points:
-                rank = idx + 1
-                last_points = profile['points']
+            rank = idx + 1  # Assign rank based on position, always unique
             rank_list.append({**profile, "rank": rank})
 
         # Find current user
