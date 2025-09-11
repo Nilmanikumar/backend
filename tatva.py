@@ -25,6 +25,7 @@ class CreateUserRequest(BaseModel):
     grade_level: str
     subjects: List[str]
     skill_level: str
+    name : str
 
 def load_mission(uid):
     response = supabase.table("dailymission").select('id,uid,cid,progress,created_at').eq('uid',uid).order('created_at',desc=True).limit(3).execute()
@@ -70,43 +71,85 @@ def get_user_id_from_token(access_token):
     
 def get_rank(id):
     try:
-        user_id = get_user_id_from_token(id)
-        response = supabase.table("Profile").select("id,points").execute()
+        # Get user id from token
+        user_id = id
+
+        # Fetch all profiles
+        response = supabase.table("Profile").select("id,name,points").execute()
         if not response.data:
             return None
 
         profiles = response.data
 
-        # Sort by points descending
+        # Sort profiles by points descending
         profiles_sorted = sorted(profiles, key=lambda x: x['points'], reverse=True)
 
-        # Create a list of points for binary search
-        points_list = [p['points'] for p in profiles_sorted]
-
-        # Find the index of the user in the sorted list
-        user_index = next((i for i, p in enumerate(profiles_sorted) if p['id'] == user_id), None)
-        if user_index is None:
-            return None
-
-        # Calculate rank, handling ties
-        rank = 1
+        # Calculate ranks (handling ties)
+        rank_list = []
         last_points = None
+        rank = 0
         for idx, profile in enumerate(profiles_sorted):
             if profile['points'] != last_points:
                 rank = idx + 1
                 last_points = profile['points']
-            if profile['id'] == user_id:
-                return rank
+            rank_list.append({**profile, "rank": rank})
+
+        # Find current user
+        user_profile = next((p for p in rank_list if p['id'] == user_id), None)
+        if not user_profile:
+            return None
+        user_rank = user_profile["rank"]
+
+        result = []
+
+        # Determine which players to include
+        if len(rank_list) <= 5:
+            # Less than 5 players: return all
+            for p in rank_list:
+                result.append({
+                    "rank": p["rank"],
+                    "name": p["name"],
+                    "points": p["points"]
+                })
+        else:
+            # More than 5 players
+            top5 = rank_list[:5]
+
+            if user_rank <= 5:
+                # User is in top 5
+                for p in top5:
+                    result.append({
+                        "rank": p["rank"],
+                        "name": p["name"],
+                        "points": p["points"]
+                    })
+            else:
+                # User outside top 5: include top 5 + user
+                for p in top5:
+                    result.append({
+                        "rank": p["rank"],
+                        "name": p["name"],
+                        "points": p["points"]
+                    })
+                # Include user separately
+                result.append({
+                    "rank": user_profile["rank"],
+                    "name": user_profile["name"],
+                    "points": user_profile["points"]
+                })
+
+        return result
 
     except Exception as e:
-        return str(e)
+        print("Error:", e)
+        return None
+
 
 def get_three_courses(user_id):
     # Fetch all courses
     try: 
         courses_resp = supabase.table("Courses").select("course_id, course_name, total_lesson,icon,next_level").execute()
         all_courses = courses_resp.data
-        print(courses_resp)
         if not all_courses:
             return []
         
@@ -147,7 +190,6 @@ def get_three_courses(user_id):
                     "next_level" : course_info["next_level"]
 
                 })
-            print(result)
         return result   
     except Exception as e:
         return str(e) 
@@ -155,7 +197,6 @@ def get_three_courses(user_id):
 def get_preference(token):
     id_ = get_user_id_from_token(token)
     data = supabase.table("Profile").select("skill_level").eq("id",id_).execute()
-    print(data)
     if(len(data.data) == 0) :
         return {"ans" : False}
     return {"ans" : data.data[0]["skill_level"]}
@@ -187,6 +228,7 @@ def create_user(request: CreateUserRequest):
             "grade_level": request.grade_level,
             "subject": request.subjects,
             "skill_level": request.skill_level,
+            "name" : request.name,
             "points": 0,    
             # "last_update": request.last_update,
             "streak": 1,
@@ -229,6 +271,9 @@ def r_course(token,course_id):
             "message" : str(e)
         }   
 
+@app.post('/test')
+def blank(token ):
+    return get_preference(token)
 
 
 
@@ -245,6 +290,7 @@ def load(token):
         data = supabase.table("Profile").select("*").eq("id",id_).execute()
         data = data.data[0]
         return {
+            "name" : data["name"],
             "points" : data["points"],
             "streak" : data["streak"],
             "level" : data["level"],
